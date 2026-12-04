@@ -22,8 +22,8 @@ else
   todo "ffmpeg is missing (sound beds and share copies): brew install ffmpeg"
 fi
 
-# OpenFilm is pinned in scripts/openfilm (0.4.1, Node >= 22.2). Upgrade by editing that pin
-# and re-running this script. `openfilm update` and `npx openfilm` bypass the pin.
+# OpenFilm is pinned in scripts/openfilm. Keep it current: upgrade by editing that pin and
+# re-running this script. `openfilm update` and `npx openfilm` bypass the pin.
 # OpenFilm's first run deletes Playwright browsers that have no link marker, which can break
 # another project's Playwright install. Note what's there so we can say what to put back.
 before=$(ls "$PW" 2>/dev/null)
@@ -34,6 +34,18 @@ if command -v mise >/dev/null 2>&1; then
     "$HERE/openfilm" doctor || todo "openfilm doctor reported a problem (above)"
   else
     todo "openfilm did not start; run $HERE/openfilm --version to see why"
+  fi
+fi
+
+# Is a newer OpenFilm out? Upgrading is preferred (SKILL.md, "Upgrading OpenFilm"); this is a
+# note, not a failure, so a film in progress isn't blocked.
+if command -v mise >/dev/null 2>&1; then
+  pin=$(sed -n 's/^OPENFILM_VERSION=//p' "$HERE/openfilm")
+  node=$(sed -n 's/^NODE_VERSION=//p' "$HERE/openfilm")
+  latest=$(MISE_NPM_PACKAGE_MANAGER=npm mise exec "node@$node" -- npm view openfilm version 2>/dev/null)
+  if [ -n "$latest" ] && [ "$latest" != "$pin" ]; then
+    newest=$(printf '%s\n%s\n' "$pin" "$latest" | sort -V | tail -1)
+    [ "$newest" = "$latest" ] && echo "NEWER openfilm $latest is out (pinned $pin): upgrade it, see SKILL.md, Upgrading OpenFilm"
   fi
 fi
 

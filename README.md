@@ -82,8 +82,8 @@ checks names against the frames.
 
 ## Numbers this skill was built on
 
-Timings below were measured on an M4 Mac mini, ffmpeg 9, OpenFilm 0.2.7. The skill now pins
-0.4.1, which renders about 15–20% faster and smaller.
+Timings below were measured on an M4 Mac mini, ffmpeg 9, OpenFilm 0.2.7; 0.4.1 rendered about
+15–20% faster and smaller. The skill now pins 0.5.3 and upgrades the pin as new releases come out.
 
 | What | Result |
 |---|---|
@@ -102,8 +102,12 @@ fits many variants from data, a reusable React motion system, in-app preview, an
 It is free for individuals and for-profit organizations of up to 3 employees; a larger
 organization needs a Company License
 ([license](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md),
-[pricing](https://www.remotion.dev/docs/license/pricing)). ffmpeg is for transcode, loudness,
-ducking and joins.
+[pricing](https://www.remotion.dev/docs/license/pricing)). Remotion is also where the effects
+are: [`@remotion/effects`](https://www.remotion.dev/docs/effects/api) has about 90 GPU effects
+(shatter, page turn, lens blur, chromatic aberration, light trails, weather). They only run inside
+Remotion, so the skill renders such a shot in Remotion and cuts it into the OpenFilm film as
+footage. OpenFilm's own clip effects cover color, blur, glow, grades and simple 3D. ffmpeg is for
+transcode, loudness, ducking and joins.
 
 Also worth knowing:
 [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen, Apache-2.0, HTML + GSAP, with a
@@ -115,7 +119,7 @@ MoviePy for simple cuts.
 | File | What it does |
 |---|---|
 | `SKILL.md` | the instructions Claude follows |
-| `scripts/openfilm` | OpenFilm pinned to 0.4.1 through mise (requires Node >= 22.2), no browser pop-ups |
+| `scripts/openfilm` | OpenFilm pinned to 0.5.3 through mise (requires Node >= 22.2), no browser pop-ups; the skill keeps the pin current |
 | `scripts/footage.py` | `probe`, `proxy`, `frames`, `check`, `gif`, `share` |
 | `scripts/check_verdicts.py` | verifies a model pass over sheets answered every tile once |
 | `scripts/setup.sh` | checks mise, ffmpeg and OpenFilm; reports Playwright browsers OpenFilm removed |

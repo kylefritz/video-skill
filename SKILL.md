@@ -32,8 +32,10 @@ any moment `t` it's asked for. Studio is its local browser editor.
 2. `$S/openfilm` is the only way to run OpenFilm here: it pins the version, installs it through
    mise on first use, and keeps Studio from popping a browser window. Don't use `openfilm update`
    or `npx openfilm` (both bypass the pin) or `npx skills add openfilm/openfilm` (an upstream
-   skill that competes with this one). OpenFilm 0.4.1 needs Node >= 22.2; the wrapper pins a
-   current Node that meets that.
+   skill that competes with this one). OpenFilm 0.5.3 needs Node >= 22.2; the wrapper pins a
+   current Node that meets that. **Keep the pin current:** when `setup.sh` prints `NEWER`, or
+   OpenFilm itself says a newer version is out, upgrade the pin (below) rather than work on an
+   old release.
 3. `FILM` is always an absolute path, `$HOME/Movies/OpenFilm/Projects/<film-name>`. A relative
    name lands in the current folder, such as somebody's git repo. Films never go in a repo.
 
@@ -50,8 +52,8 @@ any moment `t` it's asked for. Studio is its local browser editor.
 | What media services are connected | `$S/openfilm get` |
 | Diagnose the install | `$S/openfilm doctor` (walks the Projects library) |
 
-`look` and `render` run without Studio open. `look` writes under `FILM/.film/cache/look/` (the
-whole film is one sheet, named for its range). `render` writes under `FILM/.film/cache/render/`
+`look` and `render` run without Studio open. `look` writes under `FILM/.openfilm/cache/look/` (the
+whole film is one sheet, named for its range). `render` writes under `FILM/.openfilm/cache/render/`
 unless `--out` is set. Studio's address contains an access key: give it only to the person you're
 working with (it's `127.0.0.1`, Chrome or Edge, not from a phone).
 
@@ -73,6 +75,11 @@ How a film is built, learned from making one:
 - Fonts go in `FILM/fonts/` with `@font-face`, awaited through `window.film.ready`
   (`document.fonts.ready`). For photos, `ready: img.decode()`.
 - Trim with `#t=in,out`, never by cutting new files; a sound longer than the film extends the film.
+- How a clip looks and moves can live on the clip in `film.html`, not only in its page: CSS
+  `animation` on the clip's own time (exits timed from `var(--clip-length)`), the `--fx-*`
+  properties (blur, glow, brightness, contrast, saturation, hue, 3D turns under the film's
+  camera), and `--of-lut` color grades, including inputs for iPhone HDR and camera log footage. A
+  CSS `transition` is an error. The film skill and `SPEC.md` of the release you run say exactly how.
 
 ## Sound
 
@@ -193,6 +200,7 @@ OpenFilm is the default. A film here is HTML plus `look` sheets.
 | --- | --- |
 | Editorial film: montage, recap, walkthrough, narrated doc, one-off launch or demo, HTML scenes, contact-sheet checks | OpenFilm |
 | Many variants from data or props, a reusable motion system, in-app preview, batch rendering | Remotion |
+| GPU effects beyond color, blur, glow and simple 3D: shatter, page turn, lens and zoom blur, chromatic aberration, light trails, weather, displacement | Remotion (`@remotion/effects`) |
 | Transcode, loudness, ducking, joins | ffmpeg |
 
 [Remotion](https://www.remotion.dev/docs/) (4.x, React components, `useCurrentFrame`) covers that
@@ -204,6 +212,15 @@ organization needs a Company License
 [pricing](https://www.remotion.dev/docs/license/pricing)). Install its agent skills only inside
 a Remotion project (`npx remotion skills add`, or `npx skills add remotion-dev/skills`). Beside
 this skill, they compete with it.
+
+**Effects.** `@remotion/effects` is Remotion's library of about 90 effects (WebGL2 and WebGPU,
+gallery at [remotion.dev/effects](https://www.remotion.dev/effects),
+[API](https://www.remotion.dev/docs/effects/api)), under the same license. Each effect is a
+Remotion effect descriptor applied to a Remotion component, so it can't be dropped into an
+OpenFilm page. When a film needs one of them, make that shot in Remotion, render it (with
+transparency, ProRes 4444 or VP9 WebM, if it goes over other shots), and cut the file into the
+OpenFilm film as footage. Pin every `remotion` and `@remotion/*` package to the same exact version. Remotion's
+own agent skills (`add-effect` among them) go only inside the Remotion project, as above.
 
 ffmpeg stays the I/O layer, including everything `footage.py` does.
 
@@ -219,13 +236,29 @@ Other authoring tools, as of late 2026:
 
 ## Upgrading OpenFilm
 
-Upstream ships often. Read the release notes and run `npm view openfilm scripts` first (a
-`preinstall` or `postinstall` entry deserves a look). 0.4.1's scripts are `dev`, `test`,
-`build:ui` and `typecheck`, with no preinstall or postinstall. Then change `OPENFILM_VERSION` in
-`scripts/openfilm` and re-run `setup.sh`. That pin needs Node >= 22.2; the wrapper's Node pin
-already meets it. `openfilm update` and `npx openfilm` bypass the pin.
+**Prefer the newest release.** OpenFilm ships every few days and the releases are real
+improvements (0.5 added clip effects, color grading for HDR and log footage, on-device
+transcription and person cutouts). Upgrade whenever `setup.sh` prints `NEWER` or OpenFilm says a
+newer version is out. The one time to wait is a film the person needs now: finish and deliver it,
+then upgrade, and say that you did. The pin stays; it's what makes an upgrade deliberate and
+reversible. Always upgrade through it, never with `openfilm update` or `npx openfilm`.
 
-A `film.html` written for 0.2.7 needed no changes.
+1. **Read what changed:** the release notes on
+   [GitHub](https://github.com/openfilm/openfilm/releases), and `npm view openfilm@NEW scripts
+   engines`. A `preinstall` or `postinstall` entry deserves a look before anything runs (0.5.3's
+   scripts are `dev`, `test`, `build:ui` and `typecheck`). If `engines.node` rises past the
+   wrapper's `NODE_VERSION`, raise that too.
+2. **Move the pin:** change `OPENFILM_VERSION` in `scripts/openfilm` and re-run `setup.sh`.
+3. **Prove it on a film:** `look` and `render --loudness=-14` the most recent project in the
+   Projects library, read the new sheet beside the last one, and `footage.py check` the render.
+4. **Re-read the manual:** `$S/openfilm skill film` (and `media`, `canvas`) changes with the
+   release. Where it now says something different from this file, follow it, and fix this file:
+   the version numbers, paths and flags here, and the README.
+5. **If a film breaks:** put the pin back, tell the person what broke, and offer to report it
+   upstream with `openfilm doctor`'s output. Try again on the next release.
+
+What changed between releases so far: a `film.html` written for 0.2.7 needed no changes through
+0.4.1. 0.5 moved the project cache from `.film/` to `.openfilm/`.
 
 Afterwards, stop stale Studio servers (`pgrep -fl studio/server/main.mjs`). Then
 `ls ~/Library/Caches/ms-playwright`: OpenFilm's first run deletes Playwright browsers that
@@ -237,6 +270,7 @@ in the project that needs one puts it back. `doctor` walks the Projects library.
 | Mistake | Fix |
 | --- | --- |
 | `openfilm update` or `npx openfilm …` | `$S/openfilm …`. Both bypass the pin: change `OPENFILM_VERSION` and re-run `setup.sh` |
+| Staying on an old pin when a newer OpenFilm is out | Upgrade it ("Upgrading OpenFilm") once nothing urgent is rendering |
 | `render` with no `--loudness` on a file you'll publish | `render --loudness=-14`. The CLI does not normalize |
 | Subtitles drawn into a page | A `.vtt` beside the audio, same name, one cue per line, a timestamp on each word |
 | Reading LUFS off `look` of an MP4 | It does not print them. `footage.py check` does |
