@@ -5,6 +5,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 PW="$HOME/Library/Caches/ms-playwright"
 problems=0
+began=$(date +%s)
 ok()   { echo "ok    $*"; }
 todo() { echo "TODO  $*"; problems=$((problems + 1)); }
 
@@ -22,7 +23,19 @@ else
   todo "ffmpeg is missing (sound beds and share copies): brew install ffmpeg"
 fi
 
-# OpenFilm is pinned in scripts/openfilm (0.4.1, Node >= 22.2). Upgrade by editing that pin
+if command -v uv >/dev/null 2>&1; then
+  ok "uv"
+else
+  todo "uv is missing (footage.py and speech.py run through it): curl -LsSf https://astral.sh/uv/install.sh | sh"
+fi
+
+if [ "$(uname -sm)" = "Darwin arm64" ]; then
+  ok "Apple silicon: speech.py can voice and transcribe here"
+else
+  echo "note  speech.py needs an Apple silicon Mac; everything else works without it"
+fi
+
+# OpenFilm is pinned in scripts/openfilm (0.5.8, Node >= 22.2). Upgrade by editing that pin
 # and re-running this script. `openfilm update` and `npx openfilm` bypass the pin.
 # OpenFilm's first run deletes Playwright browsers that have no link marker, which can break
 # another project's Playwright install. Note what's there so we can say what to put back.
@@ -43,6 +56,14 @@ for b in $before; do
     todo "OpenFilm removed Playwright's $b; in the project that needs it run: node_modules/.bin/playwright install chromium (or: npx playwright install chromium)";;
   esac
 done
+
+# Opt-in local run log: only when the folder already exists (see README, "Run log").
+EVENTS=${SKILL_EVENTS_DIR:-$HOME/.local/state/skill-events}
+if [ -d "$EVENTS" ]; then
+  good=true; [ "$problems" -eq 0 ] || good=false
+  { printf '{"at":"%s","skill":"vid","op":"setup","ok":%s,"ms":%d,"problems":%d}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$good" "$((($(date +%s) - began) * 1000))" "$problems" >> "$EVENTS/vid.jsonl"; } 2>/dev/null || :
+fi
 
 [ "$problems" -eq 0 ] && echo "ready" || echo "$problems thing(s) to fix above"
 exit "$problems"

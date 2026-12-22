@@ -1,6 +1,11 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pillow"]
+# ///
 """Footage helpers for an agent that can't watch video: probe, normalize, look at, check, share.
 
-usage: uv run --no-project --with pillow python -I footage.py COMMAND ...
+usage: uv run --script footage.py COMMAND ...      (it brings its own dependencies)
 
   probe FILE...                       one line per file plus WARN lines: HDR, rotation, variable frame
                                       rate, odd dimensions, no audio. Run it on anything you're handed.
@@ -26,6 +31,7 @@ Needs ffmpeg/ffprobe on PATH. HDR tone-mapping uses macOS's avconvert, else ffmp
 """
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -33,7 +39,16 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from skill_events import Run
+
+LOG = Run("vid")
 HDR_TRANSFERS = {"arib-std-b67": "HLG", "smpte2084": "PQ"}
+
+
+def stop(kind, message):
+    LOG.fail(kind)
+    sys.exit(message)
 
 
 def run(cmd, **kw):
@@ -52,7 +67,7 @@ def opt(args, name, default, cast=float):
 def ffprobe(path):
     r = run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)])
     if r.returncode:
-        sys.exit(f"ffprobe failed on {path}: {r.stderr.strip()}")
+        stop("Ffprobe", f"ffprobe failed on {path}: {r.stderr.strip()}")
     return json.loads(r.stdout)
 
 
@@ -101,12 +116,13 @@ def warnings(i):
 
 
 def cmd_probe(args):
+    LOG.count(files=len(args))
     for f in args:
         i = info(f)
         v = i["video"] or {}
         a = i["audio"]
         print(f"{f}\t{i['duration']:.2f}s\t{i['w']}x{i['h']}\t{v.get('codec_name')}\t{v.get('pix_fmt')}\t"
-              f"{i['avg_fps']:.3f} fps\t{v.get('color_transfer', '?')}\t"
+              f"{i['avg_fps'] or 0:.3f} fps\t{v.get('color_transfer', '?')}\t"
               f"{'audio ' + a['codec_name'] + ' ' + a.get('sample_rate', '') + ' Hz' if a else 'no audio'}")
         for w in warnings(i):
             print(f"  WARN {w}")
@@ -128,7 +144,7 @@ def cmd_proxy(args):
             preset = "Preset1920x1080" if mx <= 1920 else "Preset3840x2160"
             r = run(["avconvert", "--preset", preset, "--source", str(src), "--output", str(tmp), "--replace"])
             if r.returncode or not tmp.exists():
-                sys.exit(f"avconvert failed: {r.stderr.strip() or r.stdout.strip()}")
+                stop("Avconvert", f"avconvert failed: {r.stderr.strip() or r.stdout.strip()}")
             src = tmp
         elif has_filter("zscale"):
             vf.append("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,"
@@ -146,7 +162,7 @@ def cmd_proxy(args):
     if tmp:
         shutil.rmtree(tmp.parent, ignore_errors=True)
     if r.returncode:
-        sys.exit(f"ffmpeg failed: {r.stderr.strip()}")
+        stop("Ffmpeg", f"ffmpeg failed: {r.stderr.strip()}")
     cmd_probe([str(out)])
 
 
@@ -159,6 +175,8 @@ def cmd_frames(args):
     cols, rows, tile = int(opt(args, "--cols", 5)), int(opt(args, "--rows", 6)), int(opt(args, "--tile", 380))
     src, out = Path(args[0]), Path(args[1])
     i = info(src)
+    if not i["video"]:
+        stop("NoVideo", f"{src} has no video stream")
     if i["hdr"]:
         print(f"WARN {src} is HDR: these frames will look washed out. Make a proxy first.", file=sys.stderr)
     fdir = out / "frames"
@@ -171,7 +189,7 @@ def cmd_frames(args):
     times = [float(t) for t in re.findall(r"pts_time:([\d.]+)", r.stderr)]
     files = sorted(fdir.glob("f_*.jpg"))
     if not files:
-        sys.exit(f"no frames extracted: {r.stderr.strip()[-400:]}")
+        stop("NoFrames", f"no frames extracted: {r.stderr.strip()[-400:]}")
     picked = list(range(len(files)))
     if len(picked) > mx:  # keep the first and last, spread the rest evenly
         picked = sorted({round(k * (len(files) - 1) / (mx - 1)) for k in range(mx)})
@@ -204,6 +222,7 @@ def cmd_frames(args):
         tiles.append({"id": tid, "sheet": s, "time": round(t, 3), "file": str(files[k])})
     sheet.save(out / f"sheet_{tiles[-1]['sheet']:03d}.jpg", quality=85)
     (out / "manifest.json").write_text(json.dumps({"source": str(src), "duration": i["duration"], "tiles": tiles}, indent=1))
+    LOG.count(frames=len(files), tiles=len(tiles), sheets=tiles[-1]["sheet"], seconds=round(i["duration"], 1))
     print(f"{len(files)} frames ({'scene > %g or every %gs' % (scene, every)}), {len(tiles)} on "
           f"{tiles[-1]['sheet']} sheets in {out}")
 
@@ -238,7 +257,9 @@ def cmd_check(args):
     want_dur, target = opt(args, "--duration", None), opt(args, "--target", -14)
     path = args[0]
     i = info(path)
-    v = i["video"] or {}
+    if not i["video"]:
+        stop("NoVideo", f"{path} has no video stream; check sound on its own with music-skill's listen.py")
+    v = i["video"]
     fails = 0
 
     def line(ok, msg):
@@ -264,6 +285,7 @@ def cmd_check(args):
     for w in warnings(i):
         if not w.startswith("no audio"):
             print(f"WARN  {w}")
+    LOG.count(fails=fails, seconds=round(i["duration"], 1))
     sys.exit(1 if fails else 0)
 
 
@@ -277,7 +299,7 @@ def cmd_gif(args):
             r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{start:g}", "-t", f"{dur:g}", "-i", src,
                      "-vf", f"fps={fps:g},scale={width}:-2:flags=lanczos", "-q:v", "2", f"{tmp}/f_%05d.png"])
             if r.returncode:
-                sys.exit(r.stderr.strip())
+                stop("Ffmpeg", r.stderr.strip())
             frames = [Image.open(p).convert("RGB") for p in sorted(Path(tmp).glob("f_*.png"))]
             frames[0].save(out, save_all=True, append_images=frames[1:], duration=round(1000 / fps), loop=0,
                            quality=72, method=6)
@@ -288,7 +310,7 @@ def cmd_gif(args):
     r = run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{start:g}", "-t", f"{dur:g}", "-i", src,
              "-filter_complex", graph, "-loop", "0", out])
     if r.returncode:
-        sys.exit(r.stderr.strip())
+        stop("Ffmpeg", r.stderr.strip())
     print(f"{out}: {Path(out).stat().st_size / 1e6:.1f} MB")
 
 
@@ -299,14 +321,68 @@ def cmd_share(args):
              "-preset", "slow", "-vf", f"scale={width}:-2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
              "-map_metadata", "-1", "-movflags", "+faststart", out])
     if r.returncode:
-        sys.exit(r.stderr.strip())
+        stop("Ffmpeg", r.stderr.strip())
     print(f"{out}: {Path(out).stat().st_size / 1e6:.1f} MB")
 
 
 COMMANDS = {"probe": cmd_probe, "proxy": cmd_proxy, "frames": cmd_frames, "check": cmd_check,
             "gif": cmd_gif, "share": cmd_share}
 
+NEEDS = {"probe": 1, "proxy": 2, "frames": 2, "check": 1, "gif": 2, "share": 2}  # files each command takes
+OPTIONS = {"probe": [], "proxy": ["--fps", "--max"], "check": ["--duration", "--target"],
+           "frames": ["--scene", "--every", "--max", "--cols", "--rows", "--tile"],
+           "gif": ["--fps", "--width", "--start", "--duration"], "share": ["--width", "--crf"]}
+
+
+def usage(name=None):
+    """The docstring, or one command's part of it."""
+    if not name:
+        return __doc__
+    return re.search(rf"^  {name} .*?(?=^  \w|^\w|\Z)", __doc__, re.M | re.S)[0].rstrip()
+
+
+def misuse(name, args):
+    """What's wrong with this command line, or None."""
+    files, k = [], 0
+    while k < len(args):
+        if args[k].startswith("--"):
+            if args[k] not in OPTIONS[name]:
+                return f"{name} has no option {args[k]}"
+            try:
+                float(args[k + 1])
+            except (IndexError, ValueError):
+                return f"{args[k]} needs a number"
+            k += 2
+        else:
+            files.append(args[k])
+            k += 1
+    if len(files) < NEEDS[name] or (len(files) > NEEDS[name] and name != "probe"):
+        return f"{name} takes {'one or more files' if name == 'probe' else f'{NEEDS[name]} file name(s)'}, got {len(files)}"
+    for f in files if name == "probe" else files[:1]:
+        if not os.path.isfile(f):
+            return f"{f}: no such file"
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(usage())
+        return 0 if argv else 2
+    name, args = argv[0], argv[1:]
+    if name not in COMMANDS:
+        print(f"no command {name}; one of: {', '.join(COMMANDS)}", file=sys.stderr)
+        return 2
+    if "-h" in args or "--help" in args:
+        print(usage(name))
+        return 0
+    LOG.start(name)
+    wrong = misuse(name, args)
+    if wrong:
+        LOG.fail("Usage")
+        print(f"{wrong}\n\n{usage(name)}", file=sys.stderr)
+        return 2
+    COMMANDS[name](args)
+    return 0
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in COMMANDS:
-        sys.exit(__doc__)
-    COMMANDS[sys.argv[1]](sys.argv[2:])
+    sys.exit(main(sys.argv[1:]))

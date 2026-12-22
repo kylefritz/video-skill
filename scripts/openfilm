@@ -1,15 +1,20 @@
 #!/bin/sh
 # Pinned OpenFilm for video-skill. mise installs the pinned version on first use, so no
 # global install or config file is needed, and nothing touches a project's own .mise.toml.
-# OpenFilm 0.4.1 requires Node >= 22.2; NODE_VERSION is a current Node that meets that.
+# OpenFilm 0.5.8 requires Node >= 22.2; NODE_VERSION is a current Node that meets that.
 # To upgrade, read the release notes, change OPENFILM_VERSION, and re-run setup.sh.
 # `openfilm update` and `npx openfilm` bypass this pin.
 #
 # usage: openfilm [-C FILM] ARGS...   (-C runs in the film folder, for `look` and `render`)
 #
+#   look, render, get    short for `film look`, `film render`, `media get` (0.5.4 renamed them)
+#   render               is brought to -14 LUFS unless you pass --loudness=<n>, or
+#                        --loudness=off for the mix as it is
+#   open FOLDER          must be an absolute path, so a film never lands in somebody's repo
+#
 # Studio never pops a browser window on its own; open the address `open` prints instead.
 set -eu
-OPENFILM_VERSION=0.4.1
+OPENFILM_VERSION=0.5.8
 NODE_VERSION=24
 
 if [ "${1:-}" = "-C" ]; then
@@ -22,7 +27,50 @@ if ! command -v mise >/dev/null 2>&1; then
   exit 127
 fi
 
+case "${1:-}" in
+  look|render) set -- film "$@" ;;
+  get) set -- media "$@" ;;
+  update) echo "openfilm: update bypasses the pin; change OPENFILM_VERSION in $0 instead" >&2; exit 2 ;;
+  open)
+    case "${2:-/}" in
+      /*|http://*|https://*) ;;
+      *) echo "openfilm: give open an absolute path, e.g. $HOME/Movies/OpenFilm/Projects/$2" >&2; exit 2 ;;
+    esac ;;
+esac
+
+if [ "${1:-} ${2:-}" = "film render" ]; then
+  level=-14
+  n=$#
+  while [ "$n" -gt 0 ]; do  # walk the arguments once, dropping --loudness=off
+    a=$1; shift; n=$((n - 1))
+    case "$a" in
+      --loudness=off) level= ;;
+      --loudness|--loudness=*|--json|--help|-h) level=; set -- "$@" "$a" ;;
+      *) set -- "$@" "$a" ;;
+    esac
+  done
+  [ -z "$level" ] || set -- "$@" "--loudness=$level"
+fi
+
 # mise's default npm backend (aube) fails in Claude's shell with "user aborted".
 export MISE_NPM_PACKAGE_MANAGER=npm
 export OPENFILM_NO_BROWSER=1
-exec mise exec "node@$NODE_VERSION" "npm:openfilm@$OPENFILM_VERSION" -- openfilm "$@"
+
+# Opt-in local run log (see README, "Run log"): only when the folder already exists.
+EVENTS=${SKILL_EVENTS_DIR:-$HOME/.local/state/skill-events}
+if [ ! -d "$EVENTS" ]; then
+  exec mise exec "node@$NODE_VERSION" "npm:openfilm@$OPENFILM_VERSION" -- openfilm "$@"
+fi
+case "${1:-} ${2:-}" in
+  "film look"|"film render"|"media get"|"canvas read"|"canvas add"|"canvas apply"|"cut add") op="openfilm-$1-$2" ;;
+  "open "*|"doctor "*|"skill "*) op="openfilm-$1" ;;
+  *) op=openfilm-other ;;
+esac
+start=$(date +%s)
+code=0
+mise exec "node@$NODE_VERSION" "npm:openfilm@$OPENFILM_VERSION" -- openfilm "$@" || code=$?
+ok=true error=
+[ "$code" -eq 0 ] || { ok=false; error=",\"error\":\"Exit$code\""; }
+{ printf '{"at":"%s","skill":"vid","op":"%s","ok":%s,"ms":%d%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "$op" "$ok" "$((($(date +%s) - start) * 1000))" "$error" >> "$EVENTS/vid.jsonl"; } 2>/dev/null || :
+exit "$code"
