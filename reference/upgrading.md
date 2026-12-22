@@ -9,6 +9,8 @@
 
    ```sh
    export OPENFILM_HOME=<scratch>/home OPENFILM_LIBRARY=<scratch>/library
+   mkdir -p "$OPENFILM_HOME" "$OPENFILM_LIBRARY"
+   realpath "$OPENFILM_LIBRARY"      # must print a path inside the scratch folder; stop if it doesn't
    ```
 
    `OPENFILM_HOME` alone is not isolation. Studio starts for `look` and `render` too, opens every

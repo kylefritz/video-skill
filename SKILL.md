@@ -58,8 +58,9 @@ working with (it's `127.0.0.1`, Chrome or Edge, not from a phone).
 
 `look --loudness=-14` on the project prints the mix against that target. On an MP4, `look` does
 not print LUFS. `look --full` with no file means the render in the cache; after `--out`, name the
-MP4 or it says nothing has been rendered. Cached renders are deleted after 14 unused days, so use
-`--out` for anything you want to keep.
+MP4 or it says nothing has been rendered. Studio cleans its caches by itself, in every
+project in the library: frames and renders unused for 14 days go, and so do the oldest past 20 GB in
+all. Use `--out` for anything you want to keep.
 
 **Read every `look` sheet before you show anything**, and fix what you see. Its checks (same `t`
 draws the same picture, fonts loaded, text clipped) say nothing about taste or layout. A
@@ -212,7 +213,7 @@ people that a 1080p frame shows.
 | Mistake | Fix |
 | --- | --- |
 | `openfilm update` or `npx openfilm …` | `$S/openfilm …`. Both bypass the pin: see `reference/upgrading.md` |
-| Running a test Studio with only `OPENFILM_HOME` set | Set `OPENFILM_LIBRARY` to a scratch folder too, or it opens and edits every real project |
+| Running a test Studio with only `OPENFILM_HOME` set | Set `OPENFILM_LIBRARY` to a scratch folder too and check it with `realpath` first, or it opens every real project, replaces ids and cleans caches |
 | Subtitles drawn into a page, or a `.vtt` beside the sound and no captions on screen | `speech.py captions`, then its `<track>` line in `film.html` |
 | Reading LUFS off `look` of an MP4 | It does not print them. `footage.py check` does |
 | `look` or `render` in the wrong folder | `$S/openfilm -C FILM …` |
