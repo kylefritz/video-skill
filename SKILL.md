@@ -32,8 +32,8 @@ any moment `t` it's asked for. Studio is its local browser editor.
 2. `$S/openfilm` is the only way to run OpenFilm here: it pins the version, installs it through
    mise on first use, and keeps Studio from popping a browser window. Don't use `openfilm update`
    or `npx openfilm` (both bypass the pin) or `npx skills add openfilm/openfilm` (an upstream
-   skill that competes with this one). OpenFilm 0.4.1 needs Node >= 22.2; the wrapper pins a
-   current Node that meets that.
+   skill that competes with this one). The manual says `film look`, `film render` and `media get`;
+   the wrapper takes those and the short `look`, `render`, `get`.
 3. `FILM` is always an absolute path, `$HOME/Movies/OpenFilm/Projects/<film-name>`. A relative
    name lands in the current folder, such as somebody's git repo. Films never go in a repo.
 
@@ -43,20 +43,24 @@ any moment `t` it's asked for. Studio is its local browser editor.
 | Check the whole film | `$S/openfilm -C FILM look` |
 | Check moments, stretches, a file | `… look 4.5`, `look 3-6`, several times or ranges in one call, `look assets/bed.wav` |
 | Check a fast entrance | `… look 0-2 --count 24` |
-| Mix against the publish target | `… look --loudness=-14` |
-| Scan a render | `… look --full` (after a render: white flash, jump, still, black) |
-| Publish the MP4 | `$S/openfilm -C FILM render --loudness=-14 --out FILM/<name>.mp4` |
-| Render a stretch | `… render 3-6` (`--4k`, `--alpha`, `--out PATH`, `--loudness=<n>`) |
+| Mix against the publish target | `… look --loudness=-14` (`--apply` sets the clip volumes to fix it) |
+| Publish the MP4 | `$S/openfilm -C FILM render --out FILM/<name>.mp4` (the wrapper brings it to -14 LUFS) |
+| Scan that render | `… look FILM/<name>.mp4 --full` (white flash, jump, still, black) |
+| Render a stretch | `… render 3-6` (`--4k`, `--alpha`, `--loudness=<n>`, `--loudness=off` for the mix as it is) |
+| Find free music or an effect | `$S/openfilm get music-search --prompt "warm piano"`, `get sfx-search --prompt "camera shutter"` |
 | What media services are connected | `$S/openfilm get` |
 | Diagnose the install | `$S/openfilm doctor` (walks the Projects library) |
 
-`look` and `render` run without Studio open. `look` writes under `FILM/.film/cache/look/` (the
-whole film is one sheet, named for its range). `render` writes under `FILM/.film/cache/render/`
+`look` and `render` run without Studio open. `look` writes under `FILM/.openfilm/cache/look/` (the
+whole film is one sheet, named for its range). `render` writes under `FILM/.openfilm/cache/render/`
 unless `--out` is set. Studio's address contains an access key: give it only to the person you're
 working with (it's `127.0.0.1`, Chrome or Edge, not from a phone).
 
 `look --loudness=-14` on the project prints the mix against that target. On an MP4, `look` does
-not print LUFS. `look --full` needs a render first.
+not print LUFS. `look --full` with no file means the render in the cache; after `--out`, name the
+MP4 or it says nothing has been rendered. Studio cleans its caches by itself, in every
+project in the library: frames and renders unused for 14 days go, and so do the oldest past 20 GB in
+all. Use `--out` for anything you want to keep.
 
 **Read every `look` sheet before you show anything**, and fix what you see. Its checks (same `t`
 draws the same picture, fonts loaded, text clipped) say nothing about taste or layout. A
@@ -72,21 +76,23 @@ How a film is built, learned from making one:
 - Text over photos needs a shade behind it (a bottom gradient), or it disappears into busy scenes.
 - Fonts go in `FILM/fonts/` with `@font-face`, awaited through `window.film.ready`
   (`document.fonts.ready`). For photos, `ready: img.decode()`.
-- Trim with `#t=in,out`, never by cutting new files; a sound longer than the film extends the film.
+- Trim with `#t=in,out`, never by cutting new files. To play to the end write `#t=in` alone: an out
+  point past the file's length is refused. A sound longer than the film extends the film.
+- Place a clip with `left`, `top`, `width`, `height` and `rotate`. `transform` on a clip is refused, and
+  so is a fixed `scale`; an *animated* `scale`, `translate` or `rotate` in `@keyframes` works.
 
 ## Sound
 
 `$S/openfilm get` shows what's connected; generated voice, music and effects need the person's own
 keys (Studio: OpenFilm logo → Settings → Services). Some `get` text still says Providers. A custom
-provider is `providers/<id>/provider.mjs`. Without keys, make sound with ffmpeg,
+provider is `providers/<id>/provider.mjs`. Free without keys: `get music-search` and `get
+sfx-search` (OpenFilm's own library) and `speech.py` for voice. Otherwise make sound with ffmpeg,
 save it under `FILM/assets/`, keep the command in `FILM/sound-notes.txt` so it can be rebuilt, and
 say which service would do it better. You can't hear it, so judge by numbers:
 
 - **Publish at -14 LUFS integrated**, true peak at or under **-1 dBTP**. Studio exports at -14.
-  The CLI does not normalize on its own, so a publish render is `render --loudness=-14`. Without
-  the flag, the file keeps the mix's own loudness: one un-normalized render measured -23.0 LUFS
-  and -10.2 dBTP, and the same render with `--loudness=-14` measured -14.0 LUFS and -1.8 dBTP. A bed
-  under a voice sits ~-22. A podcast-style mix can still aim at -16 (`check --target -16`).
+  OpenFilm's CLI does not normalize on its own; `$S/openfilm render` adds `--loudness=-14` unless
+  you give another. A bed under a voice sits ~-22. A podcast-style mix can still aim at -16 (`check --target -16`).
 - Measure a file: `ffmpeg -i X -af ebur128=peak=true -f null -`. `look --loudness=-14` on the
   project prints the mix against that target. `look` on an MP4 does not print LUFS.
   `footage.py check` fails a render that misses its target (default -14, ±1.5 LU).
@@ -99,24 +105,35 @@ say which service would do it better. You can't hear it, so judge by numbers:
 installed, offer to clone it into `~/.claude/skills/music-skill`). It makes a house or techno bed
 at the film's exact length and loudness (`banger.py --seconds <film length> --lufs -22 --mute
 lead`), and its `listen.py look` and `check` read any music you were handed or a model made
-(tempo, key, where the drop is, clipping, true peak) before it goes under the picture. Save the
+(tempo, key, where the drop is, clipping, true peak) before it goes under the picture; `listen.py
+level` cuts, fades and brings it to a loudness. Save the
 bed under `FILM/assets/` with its `score.txt`, whose last line is the command that made it.
 
-## Captions
+## Voice and captions
 
-A caption track is a `.vtt` beside its audio, same name (`vo/1.wav` beside `vo/1.vtt`): one cue
-per line, a timestamp tag on each word. Studio adds a caption track when the first word-timed
-file arrives. Never draw subtitles inside a page. `get tts` already writes that VTT, so don't
-transcribe the same take to make one. `render --subtitles` is only for a project that has not
-moved to caption tracks.
+Local voice is a first-class path: free, offline, no keys (Apple silicon).
+
+```bash
+uv run --script $S/speech.py say FILM/vo/1.txt FILM/vo/1.wav        # one line of text per caption line
+uv run --script $S/speech.py captions FILM/captions/en.vtt FILM/vo/1.vtt@0 FILM/vo/2.vtt@14.5
+```
+
+- `say` writes the WAV and a word-timed `.vtt` beside it in the script's own spelling, then listens
+  back and prints `CHECK` for each word heard differently. Read those: a wrong number or name is a
+  retake (spell it out: "nineteen eighty-four"); "14" for "fourteen" is only spelling.
+- One voice per film. `speech.py voices` lists them; `--voice kokoro:af_heart` is a second engine.
+- `captions` puts every take on the film's clock (`@` is the second it starts) and prints the
+  `<track>` section to add to `film.html`. A `.vtt` beside a sound is only its transcript: nothing
+  shows until a caption track is in the film. Run it again when a sound moves.
+- Never draw subtitles inside a page. `get tts` (a paid service) writes its own VTT.
 
 ## Footage you were handed: intake
 
 Phone video is rarely what it looks like. Run this on anything before you look at it or cut it:
 
 ```bash
-uv run --no-project --with pillow python -I $S/footage.py probe CLIP.mov ...
-uv run --no-project --with pillow python -I $S/footage.py proxy CLIP.mov <scratch>/clip.mp4
+uv run --script $S/footage.py probe CLIP.mov ...
+uv run --script $S/footage.py proxy CLIP.mov <scratch>/clip.mp4
 ```
 
 `probe` warns about each of these, and `proxy` fixes all of them in one pass (SDR BT.709, rotation
@@ -130,12 +147,13 @@ baked in, constant 30 fps, even size, H.264 yuv420p, AAC 48 kHz, faststart):
   sync after cuts. `probe` flags any difference over 0.001 fps.
 - **Odd dimensions**: H.264 yuv420p needs even width and height.
 
-Look at and cut from the proxy; keep the original for anything that must stay full quality.
+Look at the proxy. OpenFilm tone-maps HDR itself, so a film can cut the original for full quality;
+other tools should get the proxy.
 
 ## Understanding footage
 
 ```bash
-uv run --no-project --with pillow python -I $S/footage.py frames <scratch>/clip.mp4 <scratch>/sheets --every 4
+uv run --script $S/footage.py frames <scratch>/clip.mp4 <scratch>/sheets --every 4
 ```
 
 That takes a frame at every scene change (`--scene 0.3`) and at least one every `--every` seconds,
@@ -149,23 +167,22 @@ mapping each id to its time. Read the sheets and answer with ids and times. Prac
   `python3 -I $S/check_verdicts.py manifest.json out/*.jsonl` (missing, duplicate or invented ids
   fail; a sheet where every tile got the same answer was probably skimmed).
 - **Most of a talking video is in its audio.** Transcribe on-device with word times:
-  `uvx parakeet-mlx AUDIO.wav --output-format json --output-dir <scratch>` (extract audio first:
-  `ffmpeg -i clip.mp4 -ar 16000 -ac 1 audio.wav`). Join words to frames by time. Proper nouns come
+  `uv run --script $S/speech.py words CLIP.mp4 <scratch>/clip` writes `.txt`, `.json` and `.vtt`
+  (`--lang` for one of its 14 languages; use `uvx parakeet-mlx` for a European one it lacks). Join words to frames by time. Proper nouns come
   out wrong ("torii" → "Torrey"), so check names against what you see before quoting it.
 
 ## Delivering
 
 ```bash
-uv run --no-project --with pillow python -I $S/footage.py check FILM/<name>.mp4 --duration 30 --target -14
-uv run --no-project --with pillow python -I $S/footage.py share FILM/<name>.mp4 <scratch>/<name>-share.mp4
-uv run --no-project --with pillow python -I $S/footage.py gif FILM/<name>.mp4 <scratch>/loop.webp --start 2.5 --duration 6 --width 480
+uv run --script $S/footage.py check FILM/<name>.mp4 --duration 30 --target -14
+uv run --script $S/footage.py share FILM/<name>.mp4 <scratch>/<name>-share.mp4
+uv run --script $S/footage.py gif FILM/<name>.mp4 <scratch>/loop.webp --start 2.5 --duration 6 --width 480
 ```
 
 - `check` must pass before you hand over a file: H.264, yuv420p, even size, constant frame rate,
   `moov` before `mdat` (faststart: plays while downloading), duration, loudness ±1.5 LU, true peak.
   A published film is -14 LUFS (`--target -14`, the default).
-- Render when the person asks for the file or can't be at this Mac. Publish with
-  `render --loudness=-14`. Run `look` on the MP4 for the picture, then `check`: `look` on an MP4
+- Render when the person asks for the file or can't be at this Mac. Run `look` on the MP4 for the picture, then `check`: `look` on an MP4
   does not print LUFS. `share` makes a small copy (1280 wide, CRF 28: a 30 s 1080p render went from
   34 MB to 3.8 MB) for a web page or chat; the film's own MP4 stays untouched.
 - Loops: **animated WebP over GIF.** A 5.6 s photo loop with a slow zoom was 6.7 MB as GIF and
@@ -185,64 +202,22 @@ film uses into `FILM/assets/`, re-saved without EXIF. Before a film with someone
 anywhere, look at each shot at full size: face detection misses crowds, and a 300 px tile hides
 people that a 1080p frame shows.
 
-## OpenFilm vs Remotion vs ffmpeg
+## Read these when the job needs them
 
-OpenFilm is the default. A film here is HTML plus `look` sheets.
-
-| Job | Tool |
-| --- | --- |
-| Editorial film: montage, recap, walkthrough, narrated doc, one-off launch or demo, HTML scenes, contact-sheet checks | OpenFilm |
-| Many variants from data or props, a reusable motion system, in-app preview, batch rendering | Remotion |
-| Transcode, loudness, ducking, joins | ffmpeg |
-
-[Remotion](https://www.remotion.dev/docs/) (4.x, React components, `useCurrentFrame`) covers that
-second row: `@remotion/player` previews inside a React app, Lambda renders a batch,
-`@remotion/captions` handles captions. The player is not a substitute for a `<video>` you publish.
-The license is free for individuals and for-profit organizations of up to 3 employees; a larger
-organization needs a Company License
-([LICENSE](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md),
-[pricing](https://www.remotion.dev/docs/license/pricing)). Install its agent skills only inside
-a Remotion project (`npx remotion skills add`, or `npx skills add remotion-dev/skills`). Beside
-this skill, they compete with it.
-
-ffmpeg stays the I/O layer, including everything `footage.py` does.
-
-## Other tools
-
-Other authoring tools, as of late 2026:
-
-| Tool | Authoring | Notes |
-| --- | --- | --- |
-| [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen, Apache-2.0) | HTML/CSS + GSAP, rendered by headless Chrome | the closest analogue; `check --json` lint/layout/contrast gate, snapshots, a Claude Code plugin |
-| [Manim](https://www.manim.community) (MIT) | Python scenes | math and diagram explainers |
-| MoviePy (MIT) | Python | simple cuts and overlays |
-
-## Upgrading OpenFilm
-
-Upstream ships often. Read the release notes and run `npm view openfilm scripts` first (a
-`preinstall` or `postinstall` entry deserves a look). 0.4.1's scripts are `dev`, `test`,
-`build:ui` and `typecheck`, with no preinstall or postinstall. Then change `OPENFILM_VERSION` in
-`scripts/openfilm` and re-run `setup.sh`. That pin needs Node >= 22.2; the wrapper's Node pin
-already meets it. `openfilm update` and `npx openfilm` bypass the pin.
-
-A `film.html` written for 0.2.7 needed no changes.
-
-Afterwards, stop stale Studio servers (`pgrep -fl studio/server/main.mjs`). Then
-`ls ~/Library/Caches/ms-playwright`: OpenFilm's first run deletes Playwright browsers that
-have no link marker; `setup.sh` reports any it removed, and `npx playwright install chromium`
-in the project that needs one puts it back. `doctor` walks the Projects library.
+- `reference/other-tools.md`: OpenFilm is the default and ffmpeg does the plumbing. Read it when the
+  job is many variants from data, an in-app preview or batch rendering (Remotion), or math (Manim).
+- `reference/upgrading.md`: before changing the OpenFilm version, or when a Playwright browser vanished.
 
 ## Common mistakes
 
 | Mistake | Fix |
 | --- | --- |
-| `openfilm update` or `npx openfilm …` | `$S/openfilm …`. Both bypass the pin: change `OPENFILM_VERSION` and re-run `setup.sh` |
-| `render` with no `--loudness` on a file you'll publish | `render --loudness=-14`. The CLI does not normalize |
-| Subtitles drawn into a page | A `.vtt` beside the audio, same name, one cue per line, a timestamp on each word |
+| `openfilm update` or `npx openfilm …` | `$S/openfilm …`. Both bypass the pin: see `reference/upgrading.md` |
+| Running a test Studio with only `OPENFILM_HOME` set | Set `OPENFILM_LIBRARY` to a scratch folder too and check it with `realpath` first, or it opens every real project, replaces ids and cleans caches |
+| Subtitles drawn into a page, or a `.vtt` beside the sound and no captions on screen | `speech.py captions`, then its `<track>` line in `film.html` |
 | Reading LUFS off `look` of an MP4 | It does not print them. `footage.py check` does |
 | `look` or `render` in the wrong folder | `$S/openfilm -C FILM …` |
 | Trusting `look`'s checks without opening its PNG | Read the sheet; a passing check says nothing about layout |
-| Cutting or looking at iPhone footage directly | `probe`, then `proxy`: HDR, rotation and VFR all bite |
+| Looking at iPhone footage directly | `probe`, then `proxy`: HDR, rotation and VFR all bite |
 | Sending the master MP4 to a chat | `share` it, then `check` the copy |
 | A GIF for a README or a page | WebP, ~4× smaller |
-| Stale Studio after an upgrade | Stop leftover `studio/server/main.mjs` processes (`pgrep -fl studio/server/main.mjs`) |
